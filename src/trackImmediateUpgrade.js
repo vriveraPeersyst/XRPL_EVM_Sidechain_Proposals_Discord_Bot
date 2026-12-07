@@ -18,13 +18,14 @@ function saveState(state) {
   fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
 }
 
-/** Announces why a timer is gone. validateProposals announces the early close itself. */
+/** Announces why a timer is gone. An early close is announced by the status update. */
 async function announceEnd(client, { proposalId, originalHeight }) {
   const proposal = await getProposal(proposalId);
   if (!proposal) {
     await notifyImmediateUpgrade(client, proposalId, 'withdrawn');
   } else if (proposal.plan?.height === originalHeight) {
-    await notifyImmediateUpgrade(client, proposalId, 'dropped', { originalHeight });
+    const isVoting = proposal.state === 'PROPOSAL_STATUS_VOTING_PERIOD';
+    await notifyImmediateUpgrade(client, proposalId, 'dropped', { originalHeight, isVoting });
   }
 }
 

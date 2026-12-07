@@ -16,7 +16,7 @@ fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'));
 const stateFile = path.join(dir, 'immediateUpgrade.json');
 const threadMapFile = path.join(dir, 'threadMap.json');
 
-let server, routes, sent, client, track, validate, scrape, buildProposerField, canBeImmediateUpgrade;
+let server, routes, sent, main, client, track, validate, scrape, buildProposerField, canBeImmediateUpgrade;
 
 const upgradeMessage = (name, height) => ({
   '@type': '/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade',
@@ -39,6 +39,7 @@ const setTimer = (height) => {
   routes['/xrplevm/fastupgrade/timer'] = { timer: height ? { proposal_id: '41', upgrade_height: height } : null };
 };
 const titles = () => sent.map((embed) => embed.title);
+const field = (embed, prefix) => embed.fields.find(({ name }) => name.startsWith(prefix));
 
 before(async () => {
   server = http.createServer((req, res) => {
@@ -79,6 +80,14 @@ beforeEach(() => {
   fs.rmSync(stateFile, { force: true });
   fs.writeFileSync(threadMapFile, JSON.stringify({ 41: { threadId: 'thread', messageId: 'message' } }));
 
+  main = {
+    title: '[Voting] #41 - XRPL EVM v12.1.0',
+    fields: [
+      { name: 'Voting Ends:', value: '2027-01-15 10:00 UTC' },
+      { name: 'Upgrade', value: 'v12.1.0 at block 9,000' },
+      { name: '⚡ Immediate upgrade possible', value: 'x' },
+    ],
+  };
   const send = async ({ embeds }) => {
     sent.push(embeds[0].toJSON());
   };
@@ -86,8 +95,10 @@ beforeEach(() => {
     threads: { fetch: async () => ({ send }) },
     messages: {
       fetch: async () => ({
-        embeds: [{ title: '[Voting] #41 - x', fields: [], toJSON: () => ({ title: 'x' }) }],
-        edit: async () => {},
+        embeds: [main],
+        edit: async ({ embeds }) => {
+          main = embeds[0].toJSON();
+        },
       }),
     },
     send: async (message) => {
@@ -151,6 +162,8 @@ test('announces start, reschedule and early close once each', async () => {
     '⚡ Immediate upgrade started - Proposal 41',
     '⏳ Immediate upgrade rescheduled - Proposal 41',
   ]);
+  assert.match(field(main, '⚡ Immediate upgrade started').value, /1,160/);
+  assert.equal(main.fields.length, 3);
 
   setTimer(null);
   setProposal(proposal({ status: 'PROPOSAL_STATUS_PASSED', messages: [upgradeMessage('v12.1.0', '1160')] }));
@@ -159,18 +172,31 @@ test('announces start, reschedule and early close once each', async () => {
   const scraped = { 41: await scrape('41') };
   await validate(client, known, scraped);
   await validate(client, known, scraped);
-  assert.deepEqual(titles().slice(2), [
-    'Proposal 41 Status Update',
-    '✅ Immediate upgrade approved - Proposal 41',
-  ]);
-  assert.match(sent[3].description, /1,160/);
+  assert.deepEqual(titles().slice(2), ['Proposal 41 Status Update']);
+  assert.equal(field(sent[2], '⚡').value, 'Voting closed early, upgrade at block 1,160');
+  assert.match(main.title, /^\[Passed\]/);
+  assert.equal(field(main, 'Upgrade').value, 'v12.1.0 at block 1,160');
+  assert.ok(field(main, '⚡ Immediate upgrade approved'));
+  assert.equal(main.fields.length, 3);
 });
 
 test('an early close that fails to execute is not announced as approved', async () => {
   const known = { 41: await scrape('41') };
   setProposal(proposal({ status: 'PROPOSAL_STATUS_FAILED', messages: [upgradeMessage('v12.1.0', '1150')] }));
   await validate(client, known, { 41: await scrape('41') });
-  assert.equal(titles().at(-1), '🛑 Immediate upgrade failed - Proposal 41');
+  assert.deepEqual(titles(), ['Proposal 41 Status Update']);
+  assert.match(field(sent[0], '⚡').value, /No upgrade is scheduled/);
+  assert.ok(field(main, '⚡ Immediate upgrade failed'));
+  assert.equal(field(main, 'Upgrade').value, 'v12.1.0 at block 9,000');
+});
+
+test('a normal end of the vote removes the immediate upgrade field', async () => {
+  const known = { 41: await scrape('41') };
+  setProposal(proposal({ status: 'PROPOSAL_STATUS_PASSED' }));
+  await validate(client, known, { 41: await scrape('41') });
+  assert.equal(field(sent[0], '⚡'), undefined);
+  assert.equal(field(main, '⚡'), undefined);
+  assert.equal(field(main, 'Upgrade').value, 'v12.1.0 at block 9,000');
 });
 
 test('announces a dropped timer with the original height, and a cancelled proposal', async () => {
@@ -180,6 +206,7 @@ test('announces a dropped timer with the original height, and a cancelled propos
   await track(client);
   assert.equal(titles()[1], '↩️ Immediate upgrade cancelled - Proposal 41');
   assert.match(sent[1].description, /9,000/);
+  assert.ok(field(main, '⚡ Immediate upgrade possible'));
 
   setTimer('1300');
   await track(client);
@@ -187,6 +214,7 @@ test('announces a dropped timer with the original height, and a cancelled propos
   setProposal(null);
   await track(client);
   assert.match(sent[3].description, /no longer exists/);
+  assert.equal(field(main, '⚡'), undefined);
 });
 
 test('an API failure is not a dropped timer, and an unsent start is retried', async () => {
