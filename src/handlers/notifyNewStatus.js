@@ -1,6 +1,7 @@
 const { EmbedBuilder } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
+const { formatHeight, setImmediateField, setUpgradeField } = require('../utils/upgradeFields');
 
 const threadMapFile = path.resolve(__dirname, '../../threadMap.json');
 
@@ -23,7 +24,8 @@ function formatUTCDate(date) {
   return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVotingEndTime) {
+// immediatePlan is the final plan when an immediate upgrade closed the vote early
+async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVotingEndTime, immediatePlan = null) {
   const channelId = process.env.DISCORD_CHANNEL_ID;
   const channel = client.channels.cache.get(channelId);
 
@@ -84,12 +86,20 @@ async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVot
   const updatedTitle = embed.title.replace(/\[.*?\]/, formatStatus(newStatus));
 
   // Update the embed fields, including Voting Ends if applicable
-  const updatedFields = embed.fields.map(field => {
+  let updatedFields = embed.fields.map(field => {
     if (field.name === 'Voting Ends:' && newVotingEndTime) {
       return { ...field, value: formatUTCDate(newVotingEndTime) };
     }
     return field;
   });
+
+  const hasFailed = newStatus === 'PROPOSAL_STATUS_FAILED';
+  if (immediatePlan) {
+    if (!hasFailed) updatedFields = setUpgradeField(updatedFields, immediatePlan);
+    updatedFields = setImmediateField(updatedFields, hasFailed ? 'failed' : 'approved');
+  } else if (newStatus !== 'PROPOSAL_STATUS_VOTING_PERIOD') {
+    updatedFields = setImmediateField(updatedFields, null);
+  }
 
   // Create the updated embed
   const updatedIntroEmbed = EmbedBuilder.from(embed)
@@ -126,6 +136,16 @@ async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVot
 
   if (newVotingEndTime) {
     threadEmbed.addFields({ name: 'Updated Voting Ends:', value: formatUTCDate(newVotingEndTime), inline: false });
+  }
+
+  if (immediatePlan) {
+    threadEmbed.addFields({
+      name: '⚡ Immediate upgrade:',
+      value: hasFailed
+        ? 'Voting closed early, but the proposal failed to execute. No upgrade is scheduled.'
+        : `Voting closed early, upgrade at block ${formatHeight(immediatePlan.height)}`,
+      inline: false,
+    });
   }
 
   await thread.send({ embeds: [threadEmbed] });

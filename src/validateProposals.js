@@ -4,7 +4,6 @@ require('dotenv').config();
 const { notifyNewVotes } = require('./handlers/notifyNewVotes');
 const { notifyNewStatus } = require('./handlers/notifyNewStatus');
 const { notifyNewProposal } = require('./handlers/notifyNewProposal');
-const { notifyImmediateUpgrade } = require('./handlers/notifyImmediateUpgrade');
 const { canBeImmediateUpgrade } = require('./utils/fastUpgradeApi');
 
 function normalizeVote(vote) {
@@ -54,16 +53,11 @@ async function validateProposals(client, knownProposals, scrapedProposals) {
       const newVotingEndTime = formatUTCDate(scrapedData.votingEndTime);
       
       console.log(`State change detected for Proposal ${proposalKey}: ${knownData.state} -> ${scrapedData.state}`);
-      await notifyNewStatus(client, proposalKey, knownData.state, scrapedData.state, newVotingEndTime);
-      hasChanges = true;
-    }
-
-    // Only an immediate upgrade rewrites the plan height, when it closes the vote early
-    const knownHeight = knownData.plan?.height;
-    const newHeight = scrapedData.plan?.height;
-    if (knownHeight && newHeight && knownHeight !== newHeight) {
-      const type = scrapedData.state === 'PROPOSAL_STATUS_FAILED' ? 'failed' : 'closedEarly';
-      await notifyImmediateUpgrade(client, proposalKey, type, { upgradeHeight: newHeight });
+      // Only an immediate upgrade rewrites the plan height, in the block that closes the vote
+      const isImmediateUpgrade =
+        knownData.plan && scrapedData.plan && knownData.plan.height !== scrapedData.plan.height;
+      const immediatePlan = isImmediateUpgrade ? scrapedData.plan : null;
+      await notifyNewStatus(client, proposalKey, knownData.state, scrapedData.state, newVotingEndTime, immediatePlan);
       hasChanges = true;
     }
 

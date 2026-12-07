@@ -2,6 +2,7 @@ const { EmbedBuilder } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 const { buildProposerField } = require('../utils/proposers');
+const { upgradeField, immediateField } = require('../utils/upgradeFields');
 
 const threadMapFile = path.resolve(__dirname, '../../threadMap.json'); // File to store thread IDs
 let threadMap = {};
@@ -79,16 +80,10 @@ async function notifyNewProposal(client, proposalData) {
     .setFooter({ text: 'Proposal Notification', iconURL: client.user.avatarURL() });
 
   if (proposalData.plan) {
-    const { name, height } = proposalData.plan;
-    embed.addFields({ name: 'Upgrade', value: `${name} at block ${Number(height).toLocaleString('en-US')}`, inline: false });
+    embed.addFields(upgradeField(proposalData.plan));
   }
   if (proposalData.canBeImmediateUpgrade) {
-    embed.addFields({
-      name: '⚡ Immediate upgrade possible',
-      value: 'If the vote gets enough support early, the upgrade can run before that block. ' +
-        'Validators: stage the new binary in Cosmovisor before voting.',
-      inline: false,
-    });
+    embed.addFields(immediateField('possible'));
   }
 
   const message = await channel.send({ embeds: [embed] });
