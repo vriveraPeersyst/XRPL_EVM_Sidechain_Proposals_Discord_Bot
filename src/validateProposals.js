@@ -4,6 +4,7 @@ require('dotenv').config();
 const { notifyNewVotes } = require('./handlers/notifyNewVotes');
 const { notifyNewStatus } = require('./handlers/notifyNewStatus');
 const { notifyNewProposal } = require('./handlers/notifyNewProposal');
+const { canBeImmediateUpgrade, getYesVotesLeft } = require('./utils/fastUpgradeApi');
 
 function normalizeVote(vote) {
   return {
@@ -35,6 +36,8 @@ async function validateProposals(client, knownProposals, scrapedProposals) {
     // Detect new proposals
     if (isNewProposal) {
       console.log(`New proposal detected: ${proposalKey}`);
+      scrapedData.canBeImmediateUpgrade =
+        scrapedData.state === 'PROPOSAL_STATUS_VOTING_PERIOD' && await canBeImmediateUpgrade(scrapedData);
       await notifyNewProposal(client, scrapedData); // Notify about the new proposal
       knownProposals[proposalKey] = scrapedData; // Store it so we know it's no longer new
       continue;
@@ -50,7 +53,11 @@ async function validateProposals(client, knownProposals, scrapedProposals) {
       const newVotingEndTime = formatUTCDate(scrapedData.votingEndTime);
       
       console.log(`State change detected for Proposal ${proposalKey}: ${knownData.state} -> ${scrapedData.state}`);
-      await notifyNewStatus(client, proposalKey, knownData.state, scrapedData.state, newVotingEndTime);
+      // Only an immediate upgrade rewrites the plan height, in the block that closes the vote
+      const isImmediateUpgrade =
+        knownData.plan && scrapedData.plan && knownData.plan.height !== scrapedData.plan.height;
+      const immediatePlan = isImmediateUpgrade ? scrapedData.plan : null;
+      await notifyNewStatus(client, proposalKey, knownData.state, scrapedData.state, newVotingEndTime, immediatePlan);
       hasChanges = true;
     }
 
@@ -60,7 +67,8 @@ async function validateProposals(client, knownProposals, scrapedProposals) {
     );
     if (newVotes.length > 0) {
       console.log(`New votes detected for Proposal ${proposalKey}:`, newVotes);
-      await notifyNewVotes(client, proposalKey, newVotes, knownData.votes || []);
+      const yesVotesLeft = await getYesVotesLeft(scrapedData);
+      await notifyNewVotes(client, proposalKey, newVotes, knownData.votes || [], yesVotesLeft);
       hasChanges = true;
     }
 

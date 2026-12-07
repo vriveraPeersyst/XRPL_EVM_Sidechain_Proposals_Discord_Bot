@@ -1,6 +1,9 @@
 const { EmbedBuilder } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
+const { buildProposerField } = require('../utils/proposers');
+const { getYesVotesLeft } = require('../utils/fastUpgradeApi');
+const { upgradeField, immediateField, yesVotesLeftFields } = require('../utils/upgradeFields');
 
 const threadMapFile = path.resolve(__dirname, '../../threadMap.json'); // File to store thread IDs
 let threadMap = {};
@@ -15,7 +18,7 @@ function formatUTCDate(date) {
   return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-async function notifyFirstVotes(thread, proposalKey, votes) {
+async function notifyFirstVotes(thread, proposalKey, votes, yesVotesLeft) {
   const getVoteEmoji = (vote) => {
     if (vote.includes('yes')) return '✅';
     if (vote.includes('no')) return '❌';
@@ -35,7 +38,8 @@ async function notifyFirstVotes(thread, proposalKey, votes) {
       votes.map(vote => `${getVoteEmoji(vote.vote)} **${vote.name}**`).join('\n') || 'No votes yet.'
     )
     .addFields(
-      { name: 'Current Voting Results', value: `✅ Yes: ${totalYes}\n❌ No: ${totalNo}\n🛑 Veto: ${totalVeto}\n🔵 Abstain: ${totalAbstain}`, inline: false }
+      { name: 'Current Voting Results', value: `✅ Yes: ${totalYes}\n❌ No: ${totalNo}\n🛑 Veto: ${totalVeto}\n🔵 Abstain: ${totalAbstain}`, inline: false },
+      ...yesVotesLeftFields(yesVotesLeft)
     )
     .setColor('#00AAFF')
     .setFooter({ text: 'Initial Vote Notification', iconURL: thread.client.user.avatarURL() });
@@ -71,11 +75,18 @@ async function notifyNewProposal(client, proposalData) {
     .setTitle(`${formatStatus(proposalData.state)} #${proposalData.number} - ${proposalData.title}`)
     .setDescription(`[View Proposal Here](${proposalUrl})\n\n${proposalData.message || 'No summary provided.'}`)
     .addFields(
-      { name: 'Proposer', value: proposalData.proposer, inline: true },
+      buildProposerField(proposalData.proposer),
       { name: 'Voting Ends:', value: `${formatUTCDate(proposalData.votingEndTime)}`, inline: true },
     )
     .setColor('#00AAFF')
     .setFooter({ text: 'Proposal Notification', iconURL: client.user.avatarURL() });
+
+  if (proposalData.plan) {
+    embed.addFields(upgradeField(proposalData.plan));
+  }
+  if (proposalData.canBeImmediateUpgrade) {
+    embed.addFields(immediateField('possible'));
+  }
 
   const message = await channel.send({ embeds: [embed] });
 
@@ -92,7 +103,7 @@ async function notifyNewProposal(client, proposalData) {
 
   // Notify first votes if they exist
   if (proposalData.votes && proposalData.votes.length > 0) {
-    await notifyFirstVotes(thread, proposalData.number, proposalData.votes);
+    await notifyFirstVotes(thread, proposalData.number, proposalData.votes, await getYesVotesLeft(proposalData));
   }
 }
 
