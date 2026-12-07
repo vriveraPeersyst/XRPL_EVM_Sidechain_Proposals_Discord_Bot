@@ -121,6 +121,7 @@ async function scrapeProposalData(proposalId) {
       votingStartTime: proposal.voting_start_time,
       votingEndTime: proposal.voting_end_time,
       proposer: proposal.proposer,
+      expedited: proposal.expedited,
       message: proposal.summary,
       messages: proposal.messages,
       plan: getUpgradePlan(proposal.messages),

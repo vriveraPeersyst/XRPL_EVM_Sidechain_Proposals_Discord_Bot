@@ -16,7 +16,7 @@ fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'));
 const stateFile = path.join(dir, 'immediateUpgrade.json');
 const threadMapFile = path.join(dir, 'threadMap.json');
 
-let server, routes, sent, main, client, track, validate, scrape, buildProposerField, canBeImmediateUpgrade;
+let server, routes, sent, main, client, track, validate, scrape, buildProposerField, canBeImmediateUpgrade, getYesVotesLeft;
 
 const upgradeMessage = (name, height) => ({
   '@type': '/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade',
@@ -37,6 +37,15 @@ const setProposal = (p) => {
 };
 const setTimer = (height) => {
   routes['/xrplevm/fastupgrade/timer'] = { timer: height ? { proposal_id: '41', upgrade_height: height } : null };
+};
+const setTally = ({ yes = 0, no = 0, veto = 0, abstain = 0 }, validators = 15) => {
+  const power = (count) => String(count * 1_000_000);
+  routes['/cosmos/gov/v1/proposals/41/tally'] = {
+    tally: { yes_count: power(yes), no_count: power(no), no_with_veto_count: power(veto), abstain_count: power(abstain) },
+  };
+  routes['/cosmos/staking/v1beta1/validators?status=BOND_STATUS_BONDED&pagination.limit=500'] = {
+    validators: Array.from({ length: validators }, () => ({ tokens: power(1) })),
+  };
 };
 const titles = () => sent.map((embed) => embed.title);
 const field = (embed, prefix) => embed.fields.find(({ name }) => name.startsWith(prefix));
@@ -59,7 +68,7 @@ before(async () => {
   validate = require(path.join(dir, 'src/validateProposals'));
   scrape = require(path.join(dir, 'src/utils/cosmosGovApi')).scrapeProposalData;
   ({ buildProposerField } = require(path.join(dir, 'src/utils/proposers')));
-  ({ canBeImmediateUpgrade } = require(path.join(dir, 'src/utils/fastUpgradeApi')));
+  ({ canBeImmediateUpgrade, getYesVotesLeft } = require(path.join(dir, 'src/utils/fastUpgradeApi')));
 });
 
 after(() => {
@@ -73,10 +82,21 @@ beforeEach(() => {
     '/validators': { validators: [] },
     '/cosmos/gov/v1/proposals/41/votes': { votes: [] },
     '/xrplevm/fastupgrade/params': { params: { enabled: true, proposers: [PEERSYST], allow_prereleases: false } },
+    '/cosmos/upgrade/v1beta1/current_plan': { plan: null },
+    // Values of mainnet and testnet
+    '/cosmos/gov/v1/params/tallying': {
+      params: {
+        quorum: '0.667000000000000000',
+        threshold: '0.667000000000000000',
+        expedited_threshold: '0.800000000000000000',
+        veto_threshold: '0.334000000000000000',
+      },
+    },
     '/cosmos/base/tendermint/v1beta1/node_info': { application_version: { version: '12.0.0' } },
   };
   setProposal(proposal());
   setTimer(null);
+  setTally({});
   fs.rmSync(stateFile, { force: true });
   fs.writeFileSync(threadMapFile, JSON.stringify({ 41: { threadId: 'thread', messageId: 'message' } }));
 
@@ -227,4 +247,45 @@ test('an API failure is not a dropped timer, and an unsent start is retried', as
   routes['/xrplevm/fastupgrade/timer'] = 503;
   assert.equal(await track(client), true);
   assert.deepEqual(titles(), ['⚡ Immediate upgrade started - Proposal 41']);
+});
+
+test('counts the Yes votes left with the tally rules of the chain', async () => {
+  const left = async (tally, { validators, ...overrides } = {}) => {
+    setTally(tally, validators);
+    setProposal(proposal(overrides));
+    return getYesVotesLeft(await scrape('41'));
+  };
+  assert.equal(await left({}), 11); // quorum: 10 of 15 is 0.6667, below 0.667
+  assert.equal(await left({}, { validators: 16 }), 11);
+  assert.equal(await left({ yes: 10 }), 1);
+  assert.equal(await left({ yes: 11 }), 0);
+  assert.equal(await left({ yes: 8, abstain: 3 }), 0); // abstain counts for the quorum only
+  assert.equal(await left({ yes: 9, no: 3 }), 0);
+  assert.equal(await left({ yes: 9, no: 3 }, { expedited: true }), Infinity); // 12 of 15 is not over 0.8
+  assert.equal(await left({ yes: 5, no: 2 }, { expedited: true }), 4);
+  assert.equal(await left({ veto: 6 }), Infinity);
+
+  assert.equal(await left({}, { proposer: OTHER }), null);
+  setTimer('1150');
+  assert.equal(await left({ yes: 11 }), null);
+  setTimer(null);
+  routes['/cosmos/upgrade/v1beta1/current_plan'] = { plan: { name: 'v12.0.1' } };
+  assert.equal(await left({}), null);
+});
+
+test('vote messages show the Yes votes left and count a changed vote once', async () => {
+  const vote = (voter, option) => ({ voter, options: [{ option: `VOTE_OPTION_${option}` }] });
+  const votesRoute = '/cosmos/gov/v1/proposals/41/votes';
+  routes[votesRoute] = { votes: [vote('a', 'YES'), vote('b', 'YES')] };
+  setTally({ yes: 2 });
+  const known = {};
+  await validate(client, known, { 41: await scrape('41') });
+  assert.equal(titles()[1], 'Initial Votes for Proposal 41');
+  assert.match(field(sent[1], '⚡').value, /\*\*9\*\* more Yes votes needed/);
+
+  routes[votesRoute] = { votes: [vote('a', 'YES'), vote('b', 'NO')] };
+  setTally({ yes: 1, no: 1 });
+  await validate(client, known, { 41: await scrape('41') });
+  assert.match(field(sent[2], 'Current').value, /Yes: 1\n❌ No: 1/);
+  assert.match(field(sent[2], '⚡').value, /\*\*9\*\* more/);
 });

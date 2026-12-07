@@ -4,7 +4,7 @@ require('dotenv').config();
 const { notifyNewVotes } = require('./handlers/notifyNewVotes');
 const { notifyNewStatus } = require('./handlers/notifyNewStatus');
 const { notifyNewProposal } = require('./handlers/notifyNewProposal');
-const { canBeImmediateUpgrade } = require('./utils/fastUpgradeApi');
+const { canBeImmediateUpgrade, getYesVotesLeft } = require('./utils/fastUpgradeApi');
 
 function normalizeVote(vote) {
   return {
@@ -67,7 +67,8 @@ async function validateProposals(client, knownProposals, scrapedProposals) {
     );
     if (newVotes.length > 0) {
       console.log(`New votes detected for Proposal ${proposalKey}:`, newVotes);
-      await notifyNewVotes(client, proposalKey, newVotes, knownData.votes || []);
+      const yesVotesLeft = await getYesVotesLeft(scrapedData);
+      await notifyNewVotes(client, proposalKey, newVotes, knownData.votes || [], yesVotesLeft);
       hasChanges = true;
     }
 
