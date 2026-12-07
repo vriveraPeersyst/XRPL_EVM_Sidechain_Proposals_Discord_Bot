@@ -1,6 +1,7 @@
 const { EmbedBuilder } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
+const { buildProposerField } = require('../utils/proposers');
 
 const threadMapFile = path.resolve(__dirname, '../../threadMap.json'); // File to store thread IDs
 let threadMap = {};
@@ -71,11 +72,24 @@ async function notifyNewProposal(client, proposalData) {
     .setTitle(`${formatStatus(proposalData.state)} #${proposalData.number} - ${proposalData.title}`)
     .setDescription(`[View Proposal Here](${proposalUrl})\n\n${proposalData.message || 'No summary provided.'}`)
     .addFields(
-      { name: 'Proposer', value: proposalData.proposer, inline: true },
+      buildProposerField(proposalData.proposer),
       { name: 'Voting Ends:', value: `${formatUTCDate(proposalData.votingEndTime)}`, inline: true },
     )
     .setColor('#00AAFF')
     .setFooter({ text: 'Proposal Notification', iconURL: client.user.avatarURL() });
+
+  if (proposalData.plan) {
+    const { name, height } = proposalData.plan;
+    embed.addFields({ name: 'Upgrade', value: `${name} at block ${Number(height).toLocaleString('en-US')}`, inline: false });
+  }
+  if (proposalData.canBeImmediateUpgrade) {
+    embed.addFields({
+      name: '⚡ Immediate upgrade possible',
+      value: 'If the vote gets enough support early, the upgrade can run before that block. ' +
+        'Validators: stage the new binary in Cosmovisor before voting.',
+      inline: false,
+    });
+  }
 
   const message = await channel.send({ embeds: [embed] });
 
