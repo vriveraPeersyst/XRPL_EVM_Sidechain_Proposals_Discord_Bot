@@ -1,14 +1,9 @@
 const { EmbedBuilder } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
+const { formatHeight, setImmediateField, setUpgradeField } = require('../utils/upgradeFields');
 
 const threadMapFile = path.resolve(__dirname, '../../threadMap.json');
-let threadMap = {};
-
-// Load thread IDs from file
-if (fs.existsSync(threadMapFile)) {
-  threadMap = JSON.parse(fs.readFileSync(threadMapFile, 'utf-8'));
-}
 
 function formatStatus(status) {
   const statusMap = {
@@ -29,12 +24,25 @@ function formatUTCDate(date) {
   return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVotingEndTime) {
+// immediatePlan is the final plan when an immediate upgrade closed the vote early
+async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVotingEndTime, immediatePlan = null) {
   const channelId = process.env.DISCORD_CHANNEL_ID;
   const channel = client.channels.cache.get(channelId);
 
   if (!channel) {
     console.error('Channel not found');
+    return;
+  }
+
+  // Reload threadMap from disk to get the latest data
+  let threadMap = {};
+  try {
+    if (fs.existsSync(threadMapFile)) {
+      threadMap = JSON.parse(fs.readFileSync(threadMapFile, 'utf-8'));
+      console.log("Reloaded threadMap from disk for status update:", threadMap);
+    }
+  } catch (error) {
+    console.error('Error reading threadMap from disk:', error);
     return;
   }
 
@@ -45,10 +53,18 @@ async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVot
   }
 
   const { threadId, messageId } = threadInfo;
-  const thread = channel.threads.cache.get(threadId);
+  
+  // Fetch the thread from Discord instead of relying on cache
+  let thread;
+  try {
+    thread = await channel.threads.fetch(threadId);
+  } catch (error) {
+    console.error(`Failed to fetch thread for Proposal ${proposalKey} with ID ${threadId}`, error);
+    return;
+  }
 
   if (!thread) {
-    console.error(`Thread not found for Proposal ${proposalKey}`);
+    console.error(`Thread not found or could not be fetched for Proposal ${proposalKey}`);
     return;
   }
 
@@ -70,12 +86,20 @@ async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVot
   const updatedTitle = embed.title.replace(/\[.*?\]/, formatStatus(newStatus));
 
   // Update the embed fields, including Voting Ends if applicable
-  const updatedFields = embed.fields.map(field => {
+  let updatedFields = embed.fields.map(field => {
     if (field.name === 'Voting Ends:' && newVotingEndTime) {
       return { ...field, value: formatUTCDate(newVotingEndTime) };
     }
     return field;
   });
+
+  const hasFailed = newStatus === 'PROPOSAL_STATUS_FAILED';
+  if (immediatePlan) {
+    if (!hasFailed) updatedFields = setUpgradeField(updatedFields, immediatePlan);
+    updatedFields = setImmediateField(updatedFields, hasFailed ? 'failed' : 'approved');
+  } else if (newStatus !== 'PROPOSAL_STATUS_VOTING_PERIOD') {
+    updatedFields = setImmediateField(updatedFields, null);
+  }
 
   // Create the updated embed
   const updatedIntroEmbed = EmbedBuilder.from(embed)
@@ -112,6 +136,16 @@ async function notifyNewStatus(client, proposalKey, oldStatus, newStatus, newVot
 
   if (newVotingEndTime) {
     threadEmbed.addFields({ name: 'Updated Voting Ends:', value: formatUTCDate(newVotingEndTime), inline: false });
+  }
+
+  if (immediatePlan) {
+    threadEmbed.addFields({
+      name: '⚡ Immediate upgrade:',
+      value: hasFailed
+        ? 'Voting closed early, but the proposal failed to execute. No upgrade is scheduled.'
+        : `Voting closed early, upgrade at block ${formatHeight(immediatePlan.height)}`,
+      inline: false,
+    });
   }
 
   await thread.send({ embeds: [threadEmbed] });

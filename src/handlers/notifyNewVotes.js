@@ -1,10 +1,11 @@
 const { EmbedBuilder } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
+const { yesVotesLeftFields } = require('../utils/upgradeFields');
 
 const threadMapFile = path.resolve(__dirname, '../../threadMap.json');
 
-async function notifyNewVotes(client, proposalKey, newVotes, currentVotes = []) {
+async function notifyNewVotes(client, proposalKey, newVotes, currentVotes = [], yesVotesLeft = null) {
   const channelId = process.env.DISCORD_CHANNEL_ID;
   const channel = client.channels.cache.get(channelId);
 
@@ -47,7 +48,9 @@ async function notifyNewVotes(client, proposalKey, newVotes, currentVotes = []) 
     return;
   }
 
-  const allVotes = [...currentVotes, ...newVotes];
+  // A validator can change its vote: only the last one counts
+  const newVoters = new Set(newVotes.map(vote => vote.address));
+  const allVotes = [...currentVotes.filter(vote => !newVoters.has(vote.address)), ...newVotes];
   const getVoteEmoji = (vote) => {
     if (vote.includes('yes')) return '✅';
     if (vote.includes('no')) return '❌';
@@ -67,7 +70,8 @@ async function notifyNewVotes(client, proposalKey, newVotes, currentVotes = []) 
       newVotes.map(vote => `${getVoteEmoji(vote.vote)} **${vote.name}**`).join('\n') || 'No new votes.'
     )
     .addFields(
-      { name: 'Current Voting Results', value: `✅ Yes: ${totalYes}\n❌ No: ${totalNo}\n🛑 Veto: ${totalVeto}\n🔵 Abstain: ${totalAbstain}`, inline: false }
+      { name: 'Current Voting Results', value: `✅ Yes: ${totalYes}\n❌ No: ${totalNo}\n🛑 Veto: ${totalVeto}\n🔵 Abstain: ${totalAbstain}`, inline: false },
+      ...yesVotesLeftFields(yesVotesLeft)
     )
     .setColor('#00AAFF')
     .setFooter({ text: 'Vote Update Notification', iconURL: client.user.avatarURL() });
