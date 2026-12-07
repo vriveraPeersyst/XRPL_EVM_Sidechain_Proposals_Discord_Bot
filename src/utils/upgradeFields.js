@@ -37,4 +37,20 @@ function setUpgradeField(fields, plan) {
   return fields.map((field) => (field.name === UPGRADE ? upgradeField(plan) : field));
 }
 
-module.exports = { formatHeight, upgradeField, immediateField, setImmediateField, setUpgradeField };
+/** Field for the vote messages, or none when yesVotesLeft is null. See getYesVotesLeft. */
+function yesVotesLeftFields(yesVotesLeft) {
+  if (yesVotesLeft === null) return [];
+  let value = `**${yesVotesLeft}** more Yes ${yesVotesLeft === 1 ? 'vote' : 'votes'} needed to start the countdown.`;
+  if (yesVotesLeft === 0) value = 'Enough Yes votes. The countdown starts at the next on-chain check.';
+  if (yesVotesLeft === Infinity) value = 'The remaining votes are not enough to start the countdown: some votes would have to change.';
+  return [{ name: IMMEDIATE, value, inline: false }];
+}
+
+module.exports = {
+  formatHeight,
+  upgradeField,
+  immediateField,
+  setImmediateField,
+  setUpgradeField,
+  yesVotesLeftFields,
+};
