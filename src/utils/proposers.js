@@ -7,7 +7,7 @@ const VERIFIED_PROPOSERS = {
 function buildProposerField(address) {
   const name = Object.hasOwn(VERIFIED_PROPOSERS, address) ? VERIFIED_PROPOSERS[address] : null;
   return name
-    ? { name: 'Proposer ✅', value: `${address}\n${name}`, inline: true }
+    ? { name: 'Verified proposer', value: `${address}\n${name}`, inline: true }
     : { name: 'Proposer', value: address || 'Unknown', inline: true };
 }
 

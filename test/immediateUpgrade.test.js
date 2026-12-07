@@ -102,7 +102,7 @@ beforeEach(() => {
 });
 
 test('marks only the Peersyst account as verified', () => {
-  assert.deepEqual(buildProposerField(PEERSYST), { name: 'Proposer ✅', value: `${PEERSYST}\nPeersyst`, inline: true });
+  assert.deepEqual(buildProposerField(PEERSYST), { name: 'Verified proposer', value: `${PEERSYST}\nPeersyst`, inline: true });
   assert.deepEqual(buildProposerField(OTHER), { name: 'Proposer', value: OTHER, inline: true });
 });
 
@@ -127,7 +127,7 @@ test('a new upgrade proposal shows the proposer, the plan and the immediate upgr
   await validate(client, {}, { 41: await scrape('41') });
   assert.deepEqual(
     sent[0].fields.map((field) => field.name),
-    ['Proposer ✅', 'Voting Ends:', 'Upgrade', '⚡ Immediate upgrade possible']
+    ['Verified proposer', 'Voting Ends:', 'Upgrade', '⚡ Immediate upgrade possible']
   );
   assert.equal(sent[0].fields[2].value, 'v12.1.0 at block 9,000');
 });
