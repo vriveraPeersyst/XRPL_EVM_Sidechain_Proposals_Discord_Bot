@@ -25,7 +25,7 @@ A Node.js application that automatically scrapes governance proposals from a Cos
 - **Automated Proposal Scraping:** Uses either a web-scraping approach (via Puppeteer) or a Cosmos API endpoint to pull data on proposals, their current voting status, and votes.
 - **Thread Management:** Creates individual Discord threads for new proposals to keep relevant updates and discussions in one place.
 - **Vote Tracking:** Notifies whenever new votes appear. Summarizes the total votes for each option (Yes / No / Veto / Abstain).
-- **Verified Proposer:** Shows the proposer account and marks the known ones (`src/utils/proposers.js`) with a check and their name.
+- **Verified Proposer:** Shows the proposer account and labels the known ones (`src/utils/proposers.js`) as "Verified proposer" with their name.
 - **Immediate Upgrades:** On node v12+, follows the `x/fastupgrade` timer and posts in the proposal thread when an immediate upgrade starts, is rescheduled, is cancelled or is approved. Its REST URL comes from `COSMOS_GOV_API_URL`, and it does nothing on earlier versions.
 - **Cron Scheduling:** Uses `node-cron` to scrape every 5 minutes. The immediate upgrade timer is checked every minute, and the full scrape also runs every minute while there is one.
 - **JSON Storage:** Persists known proposals in a local JSON file (`knownProposals.json`) to track ongoing status across bot restarts.
