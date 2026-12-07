@@ -5,6 +5,7 @@ const path = require('path');
 const { Client, GatewayIntentBits } = require('discord.js');
 const { scrapeAllProposals } = require('./utils/cosmosGovApi');
 const validateProposals = require('./validateProposals');
+const trackImmediateUpgrade = require('./trackImmediateUpgrade');
 require('dotenv').config();
 const cron = require('node-cron');
 
@@ -194,10 +195,24 @@ client.once('ready', async () => {
     }
   }
 
-  // Schedule tasks every 5 minutes
-  cron.schedule('*/5 * * * *', () => {
-    console.log('Cron job triggered at', new Date().toLocaleString());
-    executeTasks();
+  // An immediate upgrade gives about 15 minutes of notice, so its timer is checked every
+  // minute. The full scrape runs every 5 minutes, or every minute while there is a timer.
+  let isTicking = false;
+  cron.schedule('* * * * *', async () => {
+    if (isTicking) return;
+    isTicking = true;
+    try {
+      const isFullScrape = new Date().getMinutes() % 5 === 0;
+      const hasImmediateUpgrade = await trackImmediateUpgrade(client);
+      if (isFullScrape || hasImmediateUpgrade) {
+        console.log('Cron job triggered at', new Date().toLocaleString());
+        await executeTasks();
+      }
+    } catch (error) {
+      console.error('Error in scheduled tasks:', error);
+    } finally {
+      isTicking = false;
+    }
   });
 
   // Run immediately once the bot is ready

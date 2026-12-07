@@ -3,6 +3,7 @@
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+const { getUpgradePlan } = require('./fastUpgradeApi');
 require('dotenv').config();
 
 // Environment variables (be sure they're set in your .env or environment)
@@ -121,10 +122,15 @@ async function scrapeProposalData(proposalId) {
       votingEndTime: proposal.voting_end_time,
       proposer: proposal.proposer,
       message: proposal.summary,
+      messages: proposal.messages,
+      plan: getUpgradePlan(proposal.messages),
       votes,
     };
   } catch (error) {
-    console.error(`Error fetching proposal ${proposalId}:`, error.message);
+    // 404 is the expected end of the scan: the next proposal does not exist yet
+    if (error.response?.status !== 404) {
+      console.error(`Error fetching proposal ${proposalId}:`, error.message);
+    }
     return null;
   }
 }
@@ -164,7 +170,7 @@ async function scrapeAllProposals(scrapedProposals, knownProposals, client) {
         console.warn(`Proposal ${proposalId} in knownProposals is missing votingEndTime.`);
       }
     } else {
-      console.warn(`Proposal ${proposalId} not found in knownProposals.`);
+      console.log(`Proposal ${proposalId} not found in knownProposals.`);
     }
 
     // Try to scrape new data for the proposal
